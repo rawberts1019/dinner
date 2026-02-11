@@ -1,0 +1,152 @@
+{
+  "name": "Dinner Booker — Resy Reservation",
+  "description": "Automates booking a dinner reservation on Resy. Called by the Dinner Booker system.",
+  "version": "1.0",
+  "inputs": {
+    "restaurant_name": {
+      "type": "string",
+      "description": "Display name of the restaurant"
+    },
+    "restaurant_id": {
+      "type": "string",
+      "description": "Resy venue slug (from the URL: resy.com/cities/fort-worth-tx/venues/{slug})"
+    },
+    "date": {
+      "type": "string",
+      "description": "Target date in YYYY-MM-DD format"
+    },
+    "preferred_times": {
+      "type": "string",
+      "description": "Comma-separated preferred times, e.g. '19:30,19:45,20:00,20:15,20:30'"
+    },
+    "party_size": {
+      "type": "string",
+      "description": "Number of guests"
+    },
+    "prefer_bar_seating": {
+      "type": "string",
+      "description": "'true' or 'false' — whether to prefer bar seating"
+    }
+  },
+  "outputs": {
+    "booking_success": {
+      "type": "string",
+      "description": "'true' if reservation was confirmed"
+    },
+    "confirmation_id": {
+      "type": "string",
+      "description": "Resy confirmation number"
+    },
+    "booked_time": {
+      "type": "string",
+      "description": "The actual time booked"
+    },
+    "error_message": {
+      "type": "string",
+      "description": "Error details if booking failed"
+    }
+  },
+  "steps": [
+    {
+      "id": "step_1",
+      "action": "navigate",
+      "description": "Go to the Resy venue page",
+      "url": "https://resy.com/cities/fort-worth-tx/venues/{{restaurant_id}}?date={{date}}&seats={{party_size}}"
+    },
+    {
+      "id": "step_2",
+      "action": "wait_for_element",
+      "description": "Wait for time slots to load",
+      "selector": "[data-test-id='time-slot'], .ReservationButton, .no-availability",
+      "timeout_seconds": 15
+    },
+    {
+      "id": "step_3",
+      "action": "check_condition",
+      "description": "Check if any slots are available",
+      "condition": "document.querySelector('.no-availability') === null",
+      "if_false": {
+        "set_output": {
+          "booking_success": "false",
+          "error_message": "No availability on Resy for {{restaurant_name}} on {{date}}"
+        },
+        "goto": "end"
+      }
+    },
+    {
+      "id": "step_4",
+      "action": "run_script",
+      "description": "Find the best matching time slot from preferred times",
+      "script": "const preferredTimes = '{{preferred_times}}'.split(',');\nconst slots = document.querySelectorAll('[data-test-id=\"time-slot\"]');\nlet bestSlot = null;\nfor (const pref of preferredTimes) {\n  for (const slot of slots) {\n    if (slot.textContent.includes(pref.replace(':', ''))) {\n      bestSlot = slot;\n      break;\n    }\n  }\n  if (bestSlot) break;\n}\nif (!bestSlot && slots.length > 0) bestSlot = slots[0];\nif (bestSlot) bestSlot.click();\nreturn bestSlot ? bestSlot.textContent.trim() : null;"
+    },
+    {
+      "id": "step_5",
+      "action": "wait_for_element",
+      "description": "Wait for reservation details modal",
+      "selector": ".ResyDialog, [data-test-id='reservation-details']",
+      "timeout_seconds": 10
+    },
+    {
+      "id": "step_6",
+      "action": "conditional_click",
+      "description": "If bar seating preferred, select bar seating type if available",
+      "condition": "'{{prefer_bar_seating}}' === 'true'",
+      "selector": "[data-test-id='seating-type-bar'], button:contains('Bar')",
+      "optional": true
+    },
+    {
+      "id": "step_7",
+      "action": "click",
+      "description": "Click the Reserve / Confirm button",
+      "selector": "[data-test-id='reserve-button'], button.Button--primary, button:contains('Reserve')",
+      "timeout_seconds": 10
+    },
+    {
+      "id": "step_8",
+      "action": "wait_for_element",
+      "description": "Wait for confirmation page/modal",
+      "selector": "[data-test-id='confirmation'], .Confirmation, .confirmation-number",
+      "timeout_seconds": 20
+    },
+    {
+      "id": "step_9",
+      "action": "extract",
+      "description": "Extract confirmation number",
+      "selector": "[data-test-id='confirmation-number'], .confirmation-number, .Confirmation__number",
+      "output_variable": "confirmation_id"
+    },
+    {
+      "id": "step_10",
+      "action": "set_output",
+      "description": "Set success outputs",
+      "values": {
+        "booking_success": "true",
+        "booked_time": "{{step_4_result}}"
+      }
+    }
+  ],
+  "error_handling": {
+    "on_error": {
+      "set_output": {
+        "booking_success": "false",
+        "error_message": "Browserflow error: {{error_message}}"
+      }
+    },
+    "screenshot_on_failure": true
+  },
+  "notes": [
+    "SETUP: Before first run, add a 'Login to Resy' step at the beginning",
+    "that uses stored credentials or a pre-authenticated browser profile.",
+    "Resy uses Google/Apple SSO — you may need to set up a Browserflow",
+    "persistent browser profile that stays logged into Resy.",
+    "",
+    "To set up a persistent profile in Browserflow Cloud:",
+    "1. Create a new Browser Profile in Browserflow settings",
+    "2. Manually log into Resy in that profile",
+    "3. Reference the profile ID in this workflow's settings",
+    "",
+    "IMPORTANT: Replace the placeholder selectors with actual Resy DOM selectors.",
+    "Resy's frontend changes periodically. Use Browserflow's recorder to",
+    "capture the exact selectors from a manual booking session."
+  ]
+}

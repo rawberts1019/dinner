@@ -1,0 +1,130 @@
+{
+  "name": "Dinner Booker — OpenTable Reservation",
+  "description": "Automates booking a dinner reservation on OpenTable. Called by the Dinner Booker system.",
+  "version": "1.0",
+  "inputs": {
+    "restaurant_name": {
+      "type": "string",
+      "description": "Display name of the restaurant"
+    },
+    "restaurant_id": {
+      "type": "string",
+      "description": "OpenTable restaurant slug (from URL: opentable.com/r/{slug})"
+    },
+    "date": {
+      "type": "string",
+      "description": "Target date in YYYY-MM-DD format"
+    },
+    "preferred_times": {
+      "type": "string",
+      "description": "Comma-separated preferred times"
+    },
+    "party_size": {
+      "type": "string",
+      "description": "Number of guests"
+    }
+  },
+  "outputs": {
+    "booking_success": {
+      "type": "string"
+    },
+    "confirmation_id": {
+      "type": "string"
+    },
+    "booked_time": {
+      "type": "string"
+    },
+    "error_message": {
+      "type": "string"
+    }
+  },
+  "steps": [
+    {
+      "id": "step_1",
+      "action": "navigate",
+      "description": "Go to OpenTable restaurant page with date and party size",
+      "url": "https://www.opentable.com/r/{{restaurant_id}}?dateTime={{date}}T19%3A30&covers={{party_size}}&language=en-US"
+    },
+    {
+      "id": "step_2",
+      "action": "wait_for_element",
+      "description": "Wait for availability slots to load",
+      "selector": "[data-test='available-time-button'], .timeslot, .no-availability-message",
+      "timeout_seconds": 15
+    },
+    {
+      "id": "step_3",
+      "action": "check_condition",
+      "description": "Check if any slots are available",
+      "condition": "document.querySelector('.no-availability-message, [data-test=\"no-availability\"]') === null",
+      "if_false": {
+        "set_output": {
+          "booking_success": "false",
+          "error_message": "No availability on OpenTable for {{restaurant_name}} on {{date}}"
+        },
+        "goto": "end"
+      }
+    },
+    {
+      "id": "step_4",
+      "action": "run_script",
+      "description": "Find and click best matching time slot",
+      "script": "const preferredTimes = '{{preferred_times}}'.split(',');\nconst slots = document.querySelectorAll('[data-test=\"available-time-button\"]');\nlet bestSlot = null;\nfor (const pref of preferredTimes) {\n  const target = pref.replace(':', '');\n  for (const slot of slots) {\n    const text = slot.textContent.replace(/[^0-9:APMapm]/g, '');\n    if (text.includes(pref) || text.includes(target)) {\n      bestSlot = slot;\n      break;\n    }\n  }\n  if (bestSlot) break;\n}\nif (!bestSlot && slots.length > 0) bestSlot = slots[0];\nif (bestSlot) bestSlot.click();\nreturn bestSlot ? bestSlot.textContent.trim() : null;"
+    },
+    {
+      "id": "step_5",
+      "action": "wait_for_element",
+      "description": "Wait for the reservation form / confirmation page",
+      "selector": "[data-test='complete-reservation-button'], [data-test='reservation-form'], .reservation-confirmation",
+      "timeout_seconds": 15
+    },
+    {
+      "id": "step_6",
+      "action": "click",
+      "description": "Click Complete Reservation",
+      "selector": "[data-test='complete-reservation-button'], button:contains('Complete'), button[type='submit']",
+      "timeout_seconds": 10
+    },
+    {
+      "id": "step_7",
+      "action": "wait_for_element",
+      "description": "Wait for confirmation",
+      "selector": "[data-test='confirmation-number'], .confirmation-page, .confirmation-number",
+      "timeout_seconds": 20
+    },
+    {
+      "id": "step_8",
+      "action": "extract",
+      "description": "Extract confirmation number",
+      "selector": "[data-test='confirmation-number'], .confirmation-number",
+      "output_variable": "confirmation_id"
+    },
+    {
+      "id": "step_9",
+      "action": "set_output",
+      "values": {
+        "booking_success": "true",
+        "booked_time": "{{step_4_result}}"
+      }
+    }
+  ],
+  "error_handling": {
+    "on_error": {
+      "set_output": {
+        "booking_success": "false",
+        "error_message": "Browserflow error: {{error_message}}"
+      }
+    },
+    "screenshot_on_failure": true
+  },
+  "notes": [
+    "SETUP: Use a Browserflow persistent browser profile logged into OpenTable.",
+    "OpenTable typically uses email/password auth — store in the profile.",
+    "",
+    "IMPORTANT: The selectors here are templates. Use Browserflow's recorder",
+    "to capture exact selectors by doing one manual booking.",
+    "",
+    "OpenTable may show a 'special requests' field before confirming.",
+    "Add a step to fill in 'Bar seating please' for steakhouse bookings if needed."
+  ]
+}
